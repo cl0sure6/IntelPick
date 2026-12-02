@@ -9,7 +9,8 @@ enclose becomes the pick zone: objects outside it are ignored. Then for each mar
   1. click the marker in the image window (arm out of the way),
   2. move the limp arm by hand until the gripper tip touches the marker,
   3. press SPACE to record the arm position.
-Keys: SPACE record, U undo, ENTER fit and save, Q/ESC quit without saving.
+Keys: SPACE record, U undo, ENTER (or S) fit and save, Q/ESC quit without saving.
+Keys only reach the tool while its image window has focus: click the window first.
 """
 
 import argparse
@@ -77,7 +78,7 @@ def main():
                             (0, 255, 0), 2)
             if pending:
                 cv2.drawMarker(frame, pending, (0, 0, 255), cv2.MARKER_CROSS, 20, 2)
-            status = f'{len(pixels)} points | click marker, touch it with tip, SPACE'
+            status = f'{len(pixels)} points | click marker, touch it with tip, SPACE | ENTER/S save'
             cv2.putText(frame, status, (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 0), 2)
             cv2.imshow(win, frame)
 
@@ -97,7 +98,9 @@ def main():
             elif key in (ord('u'), ord('U')) and pixels:
                 pixels.pop()
                 points.pop()
-            elif key == 13:  # Enter
+            # Enter arrives as 13 or 10 depending on the window system (WSLg sent 10 once,
+            # and the old check missed it); S is a fallback that needs no special key.
+            elif key in (13, 10, ord('s'), ord('S')):
                 if len(pixels) < 4:
                     print('need at least 4 points')
                     continue
