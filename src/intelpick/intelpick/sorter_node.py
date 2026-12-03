@@ -59,6 +59,22 @@ class SorterNode(Node):
         self.approach = self.declare_parameter('approach', 'radial').value  # radial | vertical
         self.standoff = self.declare_parameter('standoff', 0.04).value
         self.grasp_offset = self.declare_parameter('grasp_offset', 0.0).value
+        # Subtracted from every detected (x, y), metres. The camera sees an object's top, not its
+        # base, so with an angled camera tall objects appear shifted. Measure it once: put an
+        # object on a calibration cross (known arm position) and read where the camera puts it.
+        self.detection_offset = list(self.declare_parameter('detection_offset', [0.0, 0.0]).value)
+        if len(self.detection_offset) != 2:
+            raise ValueError('detection_offset must be [dx, dy] in metres')
+        # Fixed pick station [x, y] (metres; [0, 0] = off). When set, the camera still decides
+        # whether an object is there and which colour it is, but the arm always picks at the
+        # station: objects are placed on a marked spot whose arm position is known exactly, which
+        # removes the camera's position error. Only detections within station_radius count.
+        self.pick_station = list(self.declare_parameter('pick_station', [0.0, 0.0]).value)
+        self.station_radius = self.declare_parameter('station_radius', 0.05).value
+        if len(self.pick_station) != 2:
+            raise ValueError('pick_station must be [x, y] in metres, or [0, 0] for off')
+        self.use_station = any(self.pick_station)
+        self.step_pause = self.declare_parameter('step_pause', 0.0).value  # seconds after each step
         self.fast = self.declare_parameter('speed', 0.0).value  # 0 = arm_node default
         self.slow = self.declare_parameter('approach_speed', 0.1).value
         # After closing, a clamp angle within this margin of fully closed means nothing is held.
@@ -106,7 +122,13 @@ class SorterNode(Node):
                 self.get_logger().warn(
                     f'No bin configured for labels: {unknown}. Match bin_labels to model classes '
                     'or use yolo_label_mode: color for HSV colour bins.', throttle_duration_sec=5.0)
-            self.targets.update(msg.detections, now)
+            detections = msg.detections
+            if self.use_station:  # only objects lying on the station
+                sx, sy = self.pick_station
+                detections = [d for d in detections if math.hypot(
+                    d.x - self.detection_offset[0] - sx,
+                    d.y - self.detection_offset[1] - sy) <= self.station_radius]
+            self.targets.update(detections, now)
 
     def pickable(self, d):
         return self.targets.pickable(d)
@@ -160,10 +182,13 @@ class SorterNode(Node):
 
     def pick_and_place(self, d):
         bx, by = self.bins[d.label]
+        x, y = d.x - self.detection_offset[0], d.y - self.detection_offset[1]
+        if self.use_station:
+            x, y = self.pick_station
         self.get_logger().info(
-            f'{d.label} at ({d.x:.3f}, {d.y:.3f}) m -> bin ({bx:.3f}, {by:.3f})')
+            f'{d.label} at ({x:.3f}, {y:.3f}) m -> bin ({bx:.3f}, {by:.3f})')
         self.ignore_detections_for(1e9)
-        pick = pick_steps(d.x, d.y, self.z_grasp, self.z_hover, self.approach,
+        pick = pick_steps(x, y, self.z_grasp, self.z_hover, self.approach,
                           self.standoff, self.grasp_offset)
         lift = lift_point(pick)
         run_pick_place(
@@ -178,8 +203,14 @@ class SorterNode(Node):
         """Execute one grasp.Step; returns the measured clamp angle for open/close."""
         if step.kind == 'move':
             self.move(step.x, step.y, step.z, step.slow, step.tol)
-            return None
-        return self.grip(step.kind == 'open')
+            result = None
+        else:
+            result = self.grip(step.kind == 'open')
+        # The arm reports "arrived" while still settling; in grasp_trial the operator's ENTER
+        # between steps gave it time, and soft objects time to spring back.
+        if self.step_pause > 0:
+            time.sleep(self.step_pause)
+        return result
 
     def run(self):
         self.home()

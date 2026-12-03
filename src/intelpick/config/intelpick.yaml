@@ -66,6 +66,14 @@ sorter:
     approach: radial          # radial | vertical
     standoff: 0.04            # radial: descend this far short of the object, then slide out
     grasp_offset: 0.0         # push the tip this far past the object centre (tune on hardware)
+    # Subtracted from detected positions (m): the camera sees object tops, which an angled camera
+    # shows shifted. Measure with an object on a calibration cross; [0, 0] = no correction.
+    detection_offset: [0.0, 0.0]
+    # Fixed pick station [x, y] m ([0, 0] = off): the camera picks colour and presence, the arm
+    # always picks at the station. Only objects within station_radius of it are considered.
+    pick_station: [0.0, 0.0]
+    station_radius: 0.05
+    step_pause: 0.0           # s to wait after each pick/place step (lets the arm settle)
     speed: 0.0                # travel moves, 0 = arm default
     approach_speed: 0.05      # moves near the object; 0.1 knocked a cube loose 1 in 3, 0.05 held 5/5
     check_grasp: true
